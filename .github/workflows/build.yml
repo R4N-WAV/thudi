@@ -188,33 +188,39 @@ jobs:
           git add -A && git commit -q -m "CI results for ${{ github.sha }}"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-results
 
+  # Publishes an immutable GitHub release when a version tag (vX.Y.Z) is pushed, from any branch:
+  #   git tag v1.0.1 <commit> && git push origin v1.0.1
+  # The tag must equal project(Thudi VERSION ...). Ordinary branch pushes still build and test, but publish nothing.
+  # The release carries r4n-manifest.json, which the R4N Launcher uses to install, verify and repair this build.
   publish:
     needs: [windows]
-    if: github.ref == 'refs/heads/main'
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: publish-latest
+      group: publish-${{ github.ref }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Get the Windows build
         uses: actions/download-artifact@v4
         with:
           name: release-windows
+          path: build-out
 
-      - name: Publish as the latest release
+      - name: Publish (draft, verify the uploads, then publish)
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -e
-          ls -l Thudi-Setup-Windows.exe Thudi-VST3-Windows.zip
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          notes=$(printf '%s\n' \
-            "Latest validated build from commit ${{ github.sha }}." \
-            "" \
-            "- **Windows** (VST3, 64-bit): **Thudi-Setup-Windows.exe**. Run it and click through the wizard (Windows may show *Windows protected your PC*: click *More info* > *Run anyway*), then rescan plugins in your host. Or the zip: Thudi-VST3-Windows.zip, copy Thudi.vst3 into C:\\Program Files\\Common Files\\VST3." \
-            "" \
-            "Full guide: INSTALL.md (also inside the zip).")
-          shots=$(ls shots/wizard-*.png 2>/dev/null || true)
-          gh release create latest Thudi-Setup-Windows.exe Thudi-VST3-Windows.zip $shots --target "${{ github.sha }}" --title "Thudi - latest build" --notes "$notes" --latest
+          PRODUCT_ID: r4n.thudi
+          DISPLAY_NAME: Thudi
+          DESCRIPTION: "16-pad drum synthesizer with no samples: every pad is its own synth voice with tone, noise, metal and body layers, drive and crush."
+          CATEGORY: Instrument
+          FAMILY: inno
+          UNINSTALL_KEY: "{5B1E7C3A-9D24-4F6E-A8C1-2E7F4B9D0C63}_is1"
+          BUNDLE_NAME: Thudi.vst3
+          SETUP: build-out/Thudi-Setup-Windows.exe
+          ZIP: build-out/Thudi-VST3-Windows.zip
+          VERSION_FILE: CMakeLists.txt
+          VERSION_REGEX: 'project\(Thudi VERSION ([0-9][0-9A-Za-z.-]*)'
+        run: bash .github/r4n/publish.sh
