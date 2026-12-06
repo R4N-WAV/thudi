@@ -2,6 +2,11 @@ name: Build Thudi (Windows VST3)
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Version to publish as a release (e.g. 1.0.1); leave empty to only build"
+        required: false
+        default: ""
   push:
     paths-ignore:
       - "art/**"
@@ -188,13 +193,14 @@ jobs:
           git add -A && git commit -q -m "CI results for ${{ github.sha }}"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-results
 
-  # Publishes an immutable GitHub release when a version tag (vX.Y.Z) is pushed, from any branch:
-  #   git tag v1.0.1 <commit> && git push origin v1.0.1
-  # The tag must equal project(Thudi VERSION ...). Ordinary branch pushes still build and test, but publish nothing.
+  # Publishes an immutable GitHub release vX.Y.Z from any branch, when asked to by one of:
+  #   a pushed tag (git tag v1.0.1 && git push origin v1.0.1), Run workflow with release = 1.0.1,
+  #   or .github/r4n/release.json {"version": "1.0.1"} committed on the branch (published once).
+  # The version must equal project(Thudi VERSION ...). Ordinary branch pushes still build and test, but publish nothing.
   # The release carries r4n-manifest.json, which the R4N Launcher uses to install, verify and repair this build.
   publish:
     needs: [windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -212,6 +218,7 @@ jobs:
       - name: Publish (draft, verify the uploads, then publish)
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.release }}
           PRODUCT_ID: r4n.thudi
           DISPLAY_NAME: Thudi
           DESCRIPTION: "16-pad drum synthesizer with no samples: every pad is its own synth voice with tone, noise, metal and body layers, drive and crush."
